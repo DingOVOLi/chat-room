@@ -3,35 +3,117 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>聊天室</title>
+  <title>纸间</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400;500;600&family=Noto+Serif+SC:wght@600&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div id="authPage" class="card">
-    <h1>聊天室</h1>
-    <p class="hint">先注册，再登录，然后就能聊天。</p>
-    <input id="username" placeholder="用户名" maxlength="20" />
-    <input id="password" type="password" placeholder="密码（至少 6 位）" />
-    <div class="row">
-      <button id="registerBtn">注册</button>
-      <button id="loginBtn" class="primary">登录</button>
-    </div>
-    <p id="authMsg" class="msg"></p>
-  </div>
+  <div id="bgLayer" class="bg-layer"></div>
+  <div id="bgMask" class="bg-mask"></div>
 
-  <div id="chatPage" class="card hidden">
-    <div class="top">
-      <div>
+  <main id="authPage" class="auth">
+    <section class="auth-panel">
+      <p class="eyebrow">Glass Room</p>
+      <h1>纸间</h1>
+      <p class="lead">进来聊一会吧</p>
+
+      <form id="authForm" class="auth-form">
+        <label for="username">名字</label>
+        <input id="username" name="username" autocomplete="username" maxlength="20" />        <p id="nameHint" class="hint"></p>
+
+        <label for="password">密码</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" />
+
+        <div class="auth-actions">
+          <button id="registerBtn" type="button" class="ghost">注册</button>
+          <button id="loginBtn" type="submit" class="solid">进入</button>
+        </div>
+      </form>
+      <p id="authMsg" class="msg" role="status"></p>
+    </section>
+  </main>
+
+  <main id="chatPage" class="room hidden">
+    <header class="room-bar">
+      <button id="avatarBtn" class="avatar-btn" type="button" title="更换头像">
+        <span id="myAvatar" class="avatar"></span>
+        <span class="avatar-hint">换头像</span>
+      </button>
+      <div class="who">
         <strong id="me"></strong>
-        <span id="online" class="hint"></span>
+        <span id="online">在线 1 人</span>
       </div>
-      <button id="logoutBtn">退出</button>
-    </div>
-    <div id="list" class="list"></div>
-    <form id="chatForm" class="row">
-      <input id="text" placeholder="输入消息，回车发送" maxlength="500" />
-      <button class="primary" type="submit">发送</button>
+      <button id="settingsBtn" class="text-btn" type="button">外观</button>
+      <button id="logoutBtn" class="text-btn" type="button">离开</button>
+    </header>
+
+    <section id="list" class="thread" aria-live="polite"></section>
+    <div id="dropHint" class="drop-hint hidden">把图片放到这里</div>
+
+    <form id="chatForm" class="composer">
+      <button id="attachBtn" class="icon-btn" type="button" title="发送图片" aria-label="发送图片">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="3.5" y="5.5" width="17" height="13" rx="1.5"></rect>
+          <circle cx="9" cy="10" r="1.4"></circle>
+          <path d="M4.5 16.5 9 12.5l3 2.5 3.5-4 4 5.5"></path>
+        </svg>
+      </button>
+      <button id="voiceBtn" class="icon-btn" type="button" title="按住说话" aria-label="按住说话">
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <rect x="9" y="3.5" width="6" height="10" rx="3"></rect>
+          <path d="M6.5 11.5a5.5 5.5 0 0 0 11 0"></path>
+          <path d="M12 17v3.5"></path>
+        </svg>
+      </button>
+      <label class="sr-only" for="text">消息</label>
+      <input id="text" maxlength="500" placeholder="写一句，或拖进一张图" />
+      <button class="solid send" type="submit">发送</button>
     </form>
+  </main>
+
+  <aside id="settingsPanel" class="settings hidden">
+    <div class="settings-card">
+      <div class="settings-top">
+        <strong>外观</strong>
+        <button id="closeSettingsBtn" class="text-btn" type="button">关闭</button>
+      </div>
+
+      <label for="bgInput">聊天背景图</label>
+      <input id="bgInput" type="file" accept="image/png,image/jpeg,image/webp" />
+      <button id="clearBgBtn" class="ghost" type="button">清除背景</button>
+
+      <label for="dimRange">背景遮罩透明度</label>
+      <input id="dimRange" type="range" min="0" max="80" value="42" />
+
+      <label for="glassRange">玻璃透明度</label>
+      <input id="glassRange" type="range" min="8" max="40" value="14" />
+
+      <label for="bubbleSelect">气泡样式</label>
+      <select id="bubbleSelect">
+        <option value="glass">毛玻璃</option>
+        <option value="solid">实心</option>
+        <option value="line">细线</option>
+        <option value="soft">圆角胶囊</option>
+      </select>
+
+      <label for="animSelect">消息动画</label>
+      <select id="animSelect">
+        <option value="rise">轻轻升起</option>
+        <option value="fade">淡入</option>
+        <option value="slide">侧滑进入</option>
+        <option value="pop">柔和弹出</option>
+        <option value="blur">模糊显现</option>
+      </select>
+    </div>
+  </aside>
+
+  <input id="avatarInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+  <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+
+  <div id="lightbox" class="lightbox hidden">
+    <img id="lightboxImg" alt="查看图片" />
   </div>
 
   <script src="/socket.io/socket.io.js"></script>
