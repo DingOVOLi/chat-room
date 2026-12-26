@@ -81,7 +81,7 @@
       </div>
 
       <label for="bgInput">聊天背景图</label>
-      <input id="bgInput" type="file" accept="image/png,image/jpeg,image/webp" />
+      <input id="bgInput" type="file" accept="image/*" />
       <button id="clearBgBtn" class="ghost" type="button">清除背景</button>
 
       <label for="dimRange">背景遮罩透明度</label>
@@ -109,8 +109,25 @@
     </div>
   </aside>
 
-  <input id="avatarInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
-  <input id="imageInput" type="file" accept="image/png,image/jpeg,image/webp,image/gif" hidden />
+  <input id="avatarInput" class="file-hidden" type="file" accept="image/*" />
+  <input id="imageInput" class="file-hidden" type="file" accept="image/*" />
+
+  <div id="cropper" class="cropper hidden">
+    <div class="cropper-card">
+      <div class="settings-top">
+        <strong id="cropTitle">裁剪图片</strong>
+        <button id="cropCancel" class="text-btn" type="button">取消</button>
+      </div>
+      <div id="cropStage" class="crop-stage">
+        <img id="cropImage" alt="裁剪预览" />
+        <div id="cropBox" class="crop-box"></div>
+      </div>
+      <label for="cropZoom">缩放</label>
+      <input id="cropZoom" type="range" min="1" max="3" step="0.01" value="1" />
+      <p class="hint">拖动图片选择区域，再用滑杆缩放。</p>
+      <button id="cropOk" class="solid" type="button">使用这张图</button>
+    </div>
+  </div>
 
   <div id="lightbox" class="lightbox hidden">
     <img id="lightboxImg" alt="查看图片" />

@@ -15,6 +15,12 @@ const dimRange = document.getElementById("dimRange");
 const glassRange = document.getElementById("glassRange");
 const bubbleSelect = document.getElementById("bubbleSelect");
 const animSelect = document.getElementById("animSelect");
+const cropper = document.getElementById("cropper");
+const cropStage = document.getElementById("cropStage");
+const cropImage = document.getElementById("cropImage");
+const cropBox = document.getElementById("cropBox");
+const cropZoom = document.getElementById("cropZoom");
+const cropTitle = document.getElementById("cropTitle");
 
 let token = localStorage.getItem("token") || "";
 let me = localStorage.getItem("username") || "";
@@ -27,6 +33,17 @@ const appearance = {
   glass: localStorage.getItem("glass") || "14",
   bubble: localStorage.getItem("bubble") || "glass",
   anim: localStorage.getItem("anim") || "rise",
+};
+
+const cropState = {
+  mode: "avatar",
+  scale: 1,
+  x: 0,
+  y: 0,
+  dragging: false,
+  lastX: 0,
+  lastY: 0,
+  resolve: null,
 };
 
 function showAuth(message) {
@@ -124,6 +141,7 @@ function addMessage(message) {
     wrap.className = "voice";
     const audio = document.createElement("audio");
     audio.controls = true;
+    audio.preload = "metadata";
     audio.src = message.content;
     wrap.appendChild(audio);
     body.appendChild(wrap);
@@ -162,9 +180,108 @@ async function api(url, options = {}) {
     options.body = JSON.stringify(options.body);
   }
   const res = await fetch(url, Object.assign({}, options, { headers }));
-  const data = await res.json();
+  let data = {};
+  try {
+    data = await res.json();
+  } catch {
+    throw new Error("服务器没有返回有效结果");
+  }
   if (!res.ok) throw new Error(data.error || "请求失败");
   return data;
+}
+
+function loadImage(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => resolve(img);
+      img.onerror = () => reject(new Error("这张图片手机读不出来，请换一张 jpg 或 png"));
+      img.src = String(reader.result || "");
+    };
+    reader.onerror = () => reject(new Error("图片读取失败"));
+    reader.readAsDataURL(file);
+  });
+}
+
+function canvasToBlob(canvas, quality) {
+  return new Promise((resolve) => {
+    canvas.toBlob((blob) => resolve(blob), "image/jpeg", quality);
+  });
+}
+
+async function compressImage(file, maxSide) {
+  const img = await loadImage(file);
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.max(1, Math.round(img.width * scale));
+  canvas.height = Math.max(1, Math.round(img.height * scale));
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  const blob = await canvasToBlob(canvas, 0.86);
+  if (!blob) throw new Error("图片处理失败");
+  return new File([blob], "photo.jpg", { type: "image/jpeg" });
+}
+
+function applyCropTransform() {
+  cropImage.style.transform =
+    "translate(-50%, -50%) translate(" + cropState.x + "px, " + cropState.y + "px) scale(" + cropState.scale + ")";
+}
+
+function openCropper(file, mode) {
+  return new Promise(async (resolve, reject) => {
+    try {
+      const img = await loadImage(file);
+      cropState.mode = mode;
+      cropState.scale = 1;
+      cropState.x = 0;
+      cropState.y = 0;
+      cropState.resolve = resolve;
+      cropZoom.value = "1";
+      cropTitle.textContent = mode === "avatar" ? "裁剪头像" : "裁剪背景";
+      cropBox.className = "crop-box " + (mode === "avatar" ? "square" : "wide");
+      cropImage.onload = () => {
+        const stage = cropStage.getBoundingClientRect();
+        const fit = Math.max(stage.width / cropImage.naturalWidth, stage.height / cropImage.naturalHeight);
+        cropImage.style.width = cropImage.naturalWidth * fit + "px";
+        cropImage.style.height = cropImage.naturalHeight * fit + "px";
+        applyCropTransform();
+      };
+      cropImage.src = img.src;
+      cropper.classList.remove("hidden");
+    } catch (err) {
+      reject(err);
+    }
+  });
+}
+
+function closeCropper(result) {
+  cropper.classList.add("hidden");
+  cropImage.removeAttribute("src");
+  if (cropState.resolve) cropState.resolve(result || null);
+  cropState.resolve = null;
+}
+
+async function exportCrop() {
+  const stageRect = cropStage.getBoundingClientRect();
+  const boxRect = cropBox.getBoundingClientRect();
+  const imgRect = cropImage.getBoundingClientRect();
+  const scaleX = cropImage.naturalWidth / imgRect.width;
+  const scaleY = cropImage.naturalHeight / imgRect.height;
+  const sx = Math.max(0, (boxRect.left - imgRect.left) * scaleX);
+  const sy = Math.max(0, (boxRect.top - imgRect.top) * scaleY);
+  const sw = Math.min(cropImage.naturalWidth - sx, boxRect.width * scaleX);
+  const sh = Math.min(cropImage.naturalHeight - sy, boxRect.height * scaleY);
+  const canvas = document.createElement("canvas");
+  const maxSide = cropState.mode === "avatar" ? 512 : 1280;
+  const outScale = Math.min(1, maxSide / Math.max(sw, sh));
+  canvas.width = Math.max(1, Math.round(sw * outScale));
+  canvas.height = Math.max(1, Math.round(sh * outScale));
+  const ctx = canvas.getContext("2d");
+  ctx.drawImage(cropImage, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+  const blob = await canvasToBlob(canvas, 0.88);
+  if (!blob) throw new Error("裁剪失败");
+  return blob;
 }
 
 async function uploadImage(file) {
@@ -175,7 +292,8 @@ async function uploadImage(file) {
 
 async function sendImage(file) {
   if (!file || !socket) return;
-  const data = await uploadImage(file);
+  const compressed = await compressImage(file, 1600);
+  const data = await uploadImage(compressed);
   socket.emit("chat", { type: "image", content: data.url });
 }
 
@@ -200,7 +318,6 @@ async function enterChat(username, newToken, avatar) {
     document.getElementById("online").textContent = "在线 " + info.count + " 人";
   });
 }
-
 
 const nameHint = document.getElementById("nameHint");
 const voiceBtn = document.getElementById("voiceBtn");
@@ -243,7 +360,12 @@ async function startRecord() {
   }
   const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
   chunks = [];
-  recorder = new MediaRecorder(stream);
+  const mimeType = MediaRecorder.isTypeSupported("audio/mp4")
+    ? "audio/mp4"
+    : MediaRecorder.isTypeSupported("audio/webm")
+      ? "audio/webm"
+      : "";
+  recorder = mimeType ? new MediaRecorder(stream, { mimeType }) : new MediaRecorder(stream);
   recorder.ondataavailable = (event) => {
     if (event.data.size) chunks.push(event.data);
   };
@@ -251,14 +373,17 @@ async function startRecord() {
     stream.getTracks().forEach((track) => track.stop());
     voiceBtn.classList.remove("recording");
     recording = false;
+    voiceBtn.title = "录音";
     if (!chunks.length || !socket) return;
     try {
-        const blob = new Blob(chunks, { type: recorder.mimeType || "audio/webm" });
-        if (blob.size < 2000) {
-          alert("录音太短或没有收到声音，请重新录 2 秒以上");
-          return;
-        }
-        const data = await uploadBlob(blob, "voice.webm");
+      const mime = recorder.mimeType || "audio/webm";
+      const blob = new Blob(chunks, { type: mime });
+      if (blob.size < 2000) {
+        alert("录音太短或没有收到声音，请重新录 2 秒以上");
+        return;
+      }
+      const ext = mime.includes("mp4") ? "m4a" : mime.includes("ogg") ? "ogg" : "webm";
+      const data = await uploadBlob(blob, "voice." + ext);
       socket.emit("chat", { type: "audio", content: data.url });
     } catch (err) {
       alert(err.message);
@@ -271,11 +396,11 @@ async function startRecord() {
 }
 
 function stopRecord() {
-    if (recorder && recording) {
-      if (recorder.state === "recording") recorder.requestData();
-      recorder.stop();
-    }
+  if (recorder && recording) {
+    if (recorder.state === "recording") recorder.requestData();
+    recorder.stop();
   }
+}
 
 voiceBtn.onclick = async () => {
   try {
@@ -356,8 +481,10 @@ document.getElementById("avatarInput").onchange = async (event) => {
   event.target.value = "";
   if (!file) return;
   try {
+    const blob = await openCropper(file, "avatar");
+    if (!blob) return;
     const form = new FormData();
-    form.append("image", file);
+    form.append("image", blob, "avatar.jpg");
     const data = await api("/api/avatar", { method: "POST", body: form });
     refreshAvatars(data.username, data.avatar);
   } catch (err) {
@@ -387,25 +514,67 @@ settingsPanel.onclick = (event) => {
   if (event.target === settingsPanel) settingsPanel.classList.add("hidden");
 };
 
-document.getElementById("bgInput").onchange = (event) => {
+document.getElementById("bgInput").onchange = async (event) => {
   const file = event.target.files[0];
   event.target.value = "";
   if (!file) return;
-  if (file.size > 1.5 * 1024 * 1024) {
-    alert("背景图请小于 1.5MB");
-    return;
+  try {
+    settingsPanel.classList.add("hidden");
+    const blob = await openCropper(file, "background");
+    if (!blob) {
+      settingsPanel.classList.remove("hidden");
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      appearance.bgImage = String(reader.result || "");
+      saveAppearance();
+    };
+    reader.readAsDataURL(blob);
+  } catch (err) {
+    alert(err.message);
   }
-  const reader = new FileReader();
-  reader.onload = () => {
-    appearance.bgImage = String(reader.result || "");
-    saveAppearance();
-  };
-  reader.readAsDataURL(file);
 };
 
 document.getElementById("clearBgBtn").onclick = () => {
   appearance.bgImage = "";
   saveAppearance();
+};
+
+cropStage.addEventListener("pointerdown", (event) => {
+  cropState.dragging = true;
+  cropState.lastX = event.clientX;
+  cropState.lastY = event.clientY;
+  cropStage.setPointerCapture(event.pointerId);
+});
+
+cropStage.addEventListener("pointermove", (event) => {
+  if (!cropState.dragging) return;
+  cropState.x += event.clientX - cropState.lastX;
+  cropState.y += event.clientY - cropState.lastY;
+  cropState.lastX = event.clientX;
+  cropState.lastY = event.clientY;
+  applyCropTransform();
+});
+
+cropStage.addEventListener("pointerup", () => {
+  cropState.dragging = false;
+});
+
+cropZoom.oninput = () => {
+  cropState.scale = Number(cropZoom.value);
+  applyCropTransform();
+};
+
+document.getElementById("cropCancel").onclick = () => closeCropper(null);
+
+document.getElementById("cropOk").onclick = async () => {
+  try {
+    const blob = await exportCrop();
+    closeCropper(blob);
+  } catch (err) {
+    alert(err.message);
+  }
 };
 
 dimRange.oninput = () => {

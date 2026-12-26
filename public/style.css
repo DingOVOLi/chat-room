@@ -454,3 +454,62 @@
   gap: 8px;
 }
 .voice audio { width: min(220px, 60vw); height: 36px; }
+
+.file-hidden {
+  position: fixed;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+}
+
+.cropper {
+  position: fixed;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(2, 6, 16, 0.62);
+}
+
+.cropper-card {
+  width: min(420px, 100%);
+  padding: 16px;
+  background: rgba(15, 23, 42, 0.92);
+  border: 1px solid var(--line);
+}
+
+.crop-stage {
+  position: relative;
+  width: 100%;
+  height: min(58vh, 420px);
+  overflow: hidden;
+  background: #020617;
+  touch-action: none;
+}
+
+.crop-stage img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  max-width: none;
+  transform-origin: center center;
+  user-select: none;
+  pointer-events: none;
+}
+
+.crop-box {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  border: 2px solid #7dd3fc;
+  box-shadow: 0 0 0 999px rgba(2, 6, 16, 0.45);
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.crop-box.square { width: min(68vw, 240px); height: min(68vw, 240px); }
+.crop-box.wide { width: min(78vw, 280px); height: min(58vh, 420px); }
+
+.cropper-card .solid { width: 100%; margin-top: 12px; }

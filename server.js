@@ -14,9 +14,28 @@ const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const MESSAGES_FILE = path.join(DATA_DIR, "messages.json");
 const ALLOWED_TYPES = new Set([
-    "image/jpeg", "image/png", "image/webp", "image/gif",
-    "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav"
-  ]);
+  "image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif",
+  "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav",
+  "audio/aac", "audio/x-m4a", "audio/m4a"
+]);
+
+const EXT_BY_MIME = {
+  "image/jpeg": ".jpg",
+  "image/png": ".png",
+  "image/webp": ".webp",
+  "image/gif": ".gif",
+  "image/heic": ".heic",
+  "image/heif": ".heif",
+  "audio/webm": ".webm",
+  "audio/ogg": ".ogg",
+  "audio/mp4": ".m4a",
+  "audio/mpeg": ".mp3",
+  "audio/wav": ".wav",
+  "audio/x-wav": ".wav",
+  "audio/aac": ".aac",
+  "audio/x-m4a": ".m4a",
+  "audio/m4a": ".m4a"
+};
 
 function ensureData() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR);
@@ -59,14 +78,15 @@ ensureData();
 const storage = multer.diskStorage({
   destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
   filename: (_req, file, cb) => {
-    const ext = path.extname(file.originalname || "").toLowerCase() || ".jpg";
+    const mime = String(file.mimetype || "").split(";")[0];
+    const ext = EXT_BY_MIME[mime] || path.extname(file.originalname || "").toLowerCase() || ".bin";
     cb(null, Date.now() + "-" + Math.random().toString(16).slice(2) + ext);
   },
 });
 
 const upload = multer({
   storage,
-  limits: { fileSize: 4 * 1024 * 1024 },
+  limits: { fileSize: 8 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     const mime = String(file.mimetype || "").split(";")[0];
     if (!ALLOWED_TYPES.has(mime)) {
