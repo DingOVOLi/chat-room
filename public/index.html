@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>聊天室</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div id="authPage" class="card">
+    <h1>聊天室</h1>
+    <p class="hint">先注册，再登录，然后就能聊天。</p>
+    <input id="username" placeholder="用户名" maxlength="20" />
+    <input id="password" type="password" placeholder="密码（至少 6 位）" />
+    <div class="row">
+      <button id="registerBtn">注册</button>
+      <button id="loginBtn" class="primary">登录</button>
+    </div>
+    <p id="authMsg" class="msg"></p>
+  </div>
+
+  <div id="chatPage" class="card hidden">
+    <div class="top">
+      <div>
+        <strong id="me"></strong>
+        <span id="online" class="hint"></span>
+      </div>
+      <button id="logoutBtn">退出</button>
+    </div>
+    <div id="list" class="list"></div>
+    <form id="chatForm" class="row">
+      <input id="text" placeholder="输入消息，回车发送" maxlength="500" />
+      <button class="primary" type="submit">发送</button>
+    </form>
+  </div>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script src="/app.js"></script>
+</body>
+</html>

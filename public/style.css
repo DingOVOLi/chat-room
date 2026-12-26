@@ -1,0 +1,44 @@
+* { box-sizing: border-box; }
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  font-family: "Segoe UI", sans-serif;
+  background: #eef2f7;
+  color: #1f2937;
+}
+.card {
+  width: min(520px, 92vw);
+  background: #fff;
+  border-radius: 16px;
+  padding: 24px;
+  box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+}
+.hidden { display: none; }
+h1 { margin: 0 0 8px; }
+.hint { color: #6b7280; font-size: 14px; }
+input, button {
+  font: inherit;
+  border-radius: 10px;
+  border: 1px solid #d1d5db;
+  padding: 10px 12px;
+}
+input { width: 100%; margin: 8px 0; }
+button { cursor: pointer; background: #f3f4f6; }
+button.primary { background: #2563eb; color: #fff; border-color: #2563eb; }
+.row { display: flex; gap: 8px; }
+.row input { margin: 0; }
+.msg { min-height: 20px; color: #b91c1c; }
+.top { display: flex; justify-content: space-between; align-items: center; }
+.list {
+  height: 360px;
+  overflow: auto;
+  background: #f8fafc;
+  border-radius: 12px;
+  padding: 12px;
+  margin: 12px 0;
+}
+.item { margin: 8px 0; }
+.item .name { font-weight: 700; margin-right: 6px; }
+.item.me .name { color: #2563eb; }
