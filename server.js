@@ -6,6 +6,7 @@ const { Server } = require("socket.io");
 const bcrypt = require("bcryptjs");
 const jwt = require("jsonwebtoken");
 const multer = require("multer");
+const { Pool } = require("pg");
 
 const PORT = process.env.PORT || 3000;
 const JWT_SECRET = process.env.JWT_SECRET || "please-change-this-secret";
@@ -13,6 +14,7 @@ const DATA_DIR = path.join(__dirname, "data");
 const UPLOAD_DIR = path.join(DATA_DIR, "uploads");
 const USERS_FILE = path.join(DATA_DIR, "users.json");
 const MESSAGES_FILE = path.join(DATA_DIR, "messages.json");
+const USE_DB = Boolean(process.env.DATABASE_URL);
 const ALLOWED_TYPES = new Set([
   "image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif",
   "audio/webm", "audio/ogg", "audio/mp4", "audio/mpeg", "audio/wav", "audio/x-wav",
@@ -36,6 +38,15 @@ const EXT_BY_MIME = {
   "audio/x-m4a": ".m4a",
   "audio/m4a": ".m4a"
 };
+
+const pool = USE_DB
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: process.env.DATABASE_URL.includes("localhost")
+        ? false
+        : { rejectUnauthorized: false },
+    })
+  : null;
 
 function ensureData() {
   if (!fs.existsSync(DATA_DIR)) fs.mkdirSync(DATA_DIR);
@@ -66,30 +77,154 @@ function readToken(req) {
 }
 
 function sameName(a, b) {
-    return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
-  }
-  
-  function findUser(username) {
-    return readJson(USERS_FILE).find((u) => sameName(u.username, username));
+  return String(a || "").trim().toLowerCase() === String(b || "").trim().toLowerCase();
+}
+
+function fileId() {
+  return Date.now() + "-" + Math.random().toString(16).slice(2);
+}
+
+function mimeOf(file) {
+  return String(file.mimetype || "").split(";")[0];
+}
+
+async function initDb() {
+  if (!USE_DB) {
+    ensureData();
+    return;
   }
 
-ensureData();
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS users (
+      username TEXT PRIMARY KEY,
+      password_hash TEXT NOT NULL,
+      avatar TEXT NOT NULL DEFAULT '',
+      created_at BIGINT NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS messages (
+      id SERIAL PRIMARY KEY,
+      username TEXT NOT NULL,
+      avatar TEXT NOT NULL DEFAULT '',
+      type TEXT NOT NULL,
+      content TEXT NOT NULL,
+      time BIGINT NOT NULL
+    )
+  `);
+  await pool.query(`
+    CREATE TABLE IF NOT EXISTS files (
+      id TEXT PRIMARY KEY,
+      mime TEXT NOT NULL,
+      data BYTEA NOT NULL,
+      created_at BIGINT NOT NULL
+    )
+  `);
+}
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => cb(null, UPLOAD_DIR),
-  filename: (_req, file, cb) => {
-    const mime = String(file.mimetype || "").split(";")[0];
-    const ext = EXT_BY_MIME[mime] || path.extname(file.originalname || "").toLowerCase() || ".bin";
-    cb(null, Date.now() + "-" + Math.random().toString(16).slice(2) + ext);
-  },
-});
+async function getUsers() {
+  if (!USE_DB) return readJson(USERS_FILE);
+  const result = await pool.query(
+    "SELECT username, password_hash AS \"passwordHash\", avatar, created_at AS \"createdAt\" FROM users"
+  );
+  return result.rows;
+}
+
+async function findUser(username) {
+  const users = await getUsers();
+  return users.find((u) => sameName(u.username, username));
+}
+
+async function saveUser(user) {
+  if (!USE_DB) {
+    const users = readJson(USERS_FILE);
+    users.push(user);
+    writeJson(USERS_FILE, users);
+    return;
+  }
+  await pool.query(
+    "INSERT INTO users (username, password_hash, avatar, created_at) VALUES ($1, $2, $3, $4)",
+    [user.username, user.passwordHash, user.avatar || "", user.createdAt]
+  );
+}
+
+async function updateAvatar(username, avatar) {
+  if (!USE_DB) {
+    const users = readJson(USERS_FILE);
+    const user = users.find((u) => sameName(u.username, username));
+    if (!user) return null;
+    user.avatar = avatar;
+    writeJson(USERS_FILE, users);
+    return user;
+  }
+  const result = await pool.query(
+    "UPDATE users SET avatar = $1 WHERE LOWER(username) = LOWER($2) RETURNING username, password_hash AS \"passwordHash\", avatar, created_at AS \"createdAt\"",
+    [avatar, username]
+  );
+  return result.rows[0] || null;
+}
+
+async function getMessages() {
+  if (!USE_DB) return readJson(MESSAGES_FILE).slice(-100);
+  const result = await pool.query(
+    "SELECT username, avatar, type, content, time FROM messages ORDER BY id DESC LIMIT 100"
+  );
+  return result.rows.reverse();
+}
+
+async function saveMessage(message) {
+  if (!USE_DB) {
+    const messages = readJson(MESSAGES_FILE);
+    messages.push(message);
+    writeJson(MESSAGES_FILE, messages.slice(-500));
+    return;
+  }
+  await pool.query(
+    "INSERT INTO messages (username, avatar, type, content, time) VALUES ($1, $2, $3, $4, $5)",
+    [message.username, message.avatar || "", message.type, message.content, message.time]
+  );
+  await pool.query(`
+    DELETE FROM messages
+    WHERE id NOT IN (SELECT id FROM messages ORDER BY id DESC LIMIT 500)
+  `);
+}
+
+async function saveUpload(file) {
+  const mime = mimeOf(file);
+  const ext = EXT_BY_MIME[mime] || path.extname(file.originalname || "").toLowerCase() || ".bin";
+  const id = fileId() + ext;
+
+  if (!USE_DB) {
+    ensureData();
+    fs.writeFileSync(path.join(UPLOAD_DIR, id), file.buffer);
+    return "/uploads/" + id;
+  }
+
+  await pool.query(
+    "INSERT INTO files (id, mime, data, created_at) VALUES ($1, $2, $3, $4)",
+    [id, mime || "application/octet-stream", file.buffer, Date.now()]
+  );
+  return "/uploads/" + id;
+}
+
+async function readUpload(id) {
+  if (!USE_DB) {
+    const filePath = path.join(UPLOAD_DIR, id);
+    if (!fs.existsSync(filePath)) return null;
+    return {
+      mime: "application/octet-stream",
+      data: fs.readFileSync(filePath),
+    };
+  }
+  const result = await pool.query("SELECT mime, data FROM files WHERE id = $1", [id]);
+  return result.rows[0] || null;
+}
 
 const upload = multer({
-  storage,
+  storage: multer.memoryStorage(),
   limits: { fileSize: 8 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    const mime = String(file.mimetype || "").split(";")[0];
-    if (!ALLOWED_TYPES.has(mime)) {
+    if (!ALLOWED_TYPES.has(mimeOf(file))) {
       cb(new Error("只能上传图片或语音"));
       return;
     }
@@ -100,7 +235,18 @@ const upload = multer({
 const app = express();
 app.use(express.json());
 app.use(express.static(path.join(__dirname, "public")));
-app.use("/uploads", express.static(UPLOAD_DIR));
+
+app.get("/uploads/:id", async (req, res) => {
+  try {
+    const file = await readUpload(req.params.id);
+    if (!file) return res.status(404).end();
+    res.setHeader("Content-Type", file.mime || "application/octet-stream");
+    res.setHeader("Cache-Control", "public, max-age=31536000");
+    res.send(file.data);
+  } catch {
+    res.status(500).end();
+  }
+});
 
 app.post("/api/register", async (req, res) => {
   const username = String(req.body.username || "").trim();
@@ -113,14 +259,13 @@ app.post("/api/register", async (req, res) => {
     return res.status(400).json({ error: "密码至少 6 位" });
   }
 
-  const users = readJson(USERS_FILE);
-  if (users.some((u) => sameName(u.username, username))) {
+  if (await findUser(username)) {
     return res.status(409).json({ error: "这个用户名已经被注册了" });
   }
+
   const passwordHash = await bcrypt.hash(password, 10);
   const user = { username, passwordHash, avatar: "", createdAt: Date.now() };
-  users.push(user);
-  writeJson(USERS_FILE, users);
+  await saveUser(user);
 
   const token = jwt.sign({ username }, JWT_SECRET, { expiresIn: "7d" });
   res.json({ token, ...publicUser(user) });
@@ -129,7 +274,7 @@ app.post("/api/register", async (req, res) => {
 app.post("/api/login", async (req, res) => {
   const username = String(req.body.username || "").trim();
   const password = String(req.body.password || "");
-  const user = findUser(username);
+  const user = await findUser(username);
 
   if (!user || !(await bcrypt.compare(password, user.passwordHash))) {
     return res.status(401).json({ error: "用户名或密码不对" });
@@ -139,19 +284,19 @@ app.post("/api/login", async (req, res) => {
   res.json({ token, ...publicUser(user) });
 });
 
-app.get("/api/username", (req, res) => {
-    const username = String(req.query.name || "").trim();
-    if (username.length < 2 || username.length > 20) {
-      return res.json({ ok: false, error: "用户名需要 2 到 20 个字" });
-    }
-    const taken = readJson(USERS_FILE).some((u) => sameName(u.username, username));
-    res.json({ ok: !taken, error: taken ? "这个用户名已经被注册了" : "" });
-  });
+app.get("/api/username", async (req, res) => {
+  const username = String(req.query.name || "").trim();
+  if (username.length < 2 || username.length > 20) {
+    return res.json({ ok: false, error: "用户名需要 2 到 20 个字" });
+  }
+  const taken = Boolean(await findUser(username));
+  res.json({ ok: !taken, error: taken ? "这个用户名已经被注册了" : "" });
+});
 
-app.get("/api/me", (req, res) => {
+app.get("/api/me", async (req, res) => {
   try {
     const payload = readToken(req);
-    const user = findUser(payload.username);
+    const user = await findUser(payload.username);
     if (!user) return res.status(401).json({ error: "请先登录" });
     res.json(publicUser(user));
   } catch {
@@ -159,13 +304,13 @@ app.get("/api/me", (req, res) => {
   }
 });
 
-app.get("/api/messages", (req, res) => {
+app.get("/api/messages", async (req, res) => {
   try {
     readToken(req);
   } catch {
     return res.status(401).json({ error: "请先登录" });
   }
-  res.json(readJson(MESSAGES_FILE).slice(-100));
+  res.json(await getMessages());
 });
 
 app.post("/api/avatar", (req, res) => {
@@ -176,18 +321,19 @@ app.post("/api/avatar", (req, res) => {
     return res.status(401).json({ error: "请先登录" });
   }
 
-  upload.single("image")(req, res, (err) => {
+  upload.single("image")(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message || "上传失败" });
     if (!req.file) return res.status(400).json({ error: "请选择一张图片" });
 
-    const users = readJson(USERS_FILE);
-    const user = users.find((u) => u.username === payload.username);
-    if (!user) return res.status(401).json({ error: "请先登录" });
-
-    user.avatar = "/uploads/" + req.file.filename;
-    writeJson(USERS_FILE, users);
-    io.emit("avatar", publicUser(user));
-    res.json(publicUser(user));
+    try {
+      const avatar = await saveUpload(req.file);
+      const user = await updateAvatar(payload.username, avatar);
+      if (!user) return res.status(401).json({ error: "请先登录" });
+      io.emit("avatar", publicUser(user));
+      res.json(publicUser(user));
+    } catch {
+      res.status(500).json({ error: "头像保存失败" });
+    }
   });
 });
 
@@ -198,10 +344,15 @@ app.post("/api/upload", (req, res) => {
     return res.status(401).json({ error: "请先登录" });
   }
 
-  upload.single("image")(req, res, (err) => {
+  upload.single("image")(req, res, async (err) => {
     if (err) return res.status(400).json({ error: err.message || "上传失败" });
     if (!req.file) return res.status(400).json({ error: "请选择要上传的文件" });
-    res.json({ url: "/uploads/" + req.file.filename });
+    try {
+      const url = await saveUpload(req.file);
+      res.json({ url });
+    } catch {
+      res.status(500).json({ error: "文件保存失败" });
+    }
   });
 });
 
@@ -221,15 +372,15 @@ io.use((socket, next) => {
 io.on("connection", (socket) => {
   io.emit("online", { count: io.engine.clientsCount });
 
-  socket.on("chat", (payload) => {
-    const user = findUser(socket.username);
+  socket.on("chat", async (payload) => {
+    const user = await findUser(socket.username);
     if (!user) return;
 
     let type = "text";
     let content = "";
 
     if (payload && typeof payload === "object") {
-        type = payload.type === "image" || payload.type === "audio" ? payload.type : "text";
+      type = payload.type === "image" || payload.type === "audio" ? payload.type : "text";
       content = String(payload.content || "").trim();
     } else {
       content = String(payload || "").trim();
@@ -240,16 +391,14 @@ io.on("connection", (socket) => {
     if (!content) return;
 
     const message = {
-      username: socket.username,
+      username: user.username,
       avatar: user.avatar || "",
       type,
       content,
       time: Date.now(),
     };
 
-    const messages = readJson(MESSAGES_FILE);
-    messages.push(message);
-    writeJson(MESSAGES_FILE, messages.slice(-500));
+    await saveMessage(message);
     io.emit("chat", message);
   });
 
@@ -258,6 +407,13 @@ io.on("connection", (socket) => {
   });
 });
 
-server.listen(PORT, "0.0.0.0", () => {
-  console.log("聊天室已启动，端口 " + PORT);
-});
+initDb()
+  .then(() => {
+    server.listen(PORT, "0.0.0.0", () => {
+      console.log("聊天室已启动，端口 " + PORT + (USE_DB ? "，已连接数据库" : "，使用本地文件"));
+    });
+  })
+  .catch((err) => {
+    console.error("数据库初始化失败", err);
+    process.exit(1);
+  });
